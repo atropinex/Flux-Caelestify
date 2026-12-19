@@ -1,0 +1,5 @@
+.avatar {
+  flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: var(--surface) center / cover; color: var(--ink); font-weight: 600;
+  border: 1px solid var(--line);
+}

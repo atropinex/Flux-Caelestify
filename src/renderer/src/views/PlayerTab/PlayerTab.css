@@ -1,0 +1,46 @@
+/* ---------- the Player tab ---------- */
+.player-tab { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 22px 14px; }
+
+/* background: plain theme by default, the song's video when there is one */
+.player-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 28%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 62%); transition: background .5s; }
+.player-bg.with-video::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 35%, transparent), color-mix(in srgb, var(--bg) 40%, transparent) 38%, color-mix(in srgb, var(--bg) 84%, transparent) 62%, color-mix(in srgb, var(--bg) 93%, transparent)); }
+.player-tab > :not(.player-bg) { position: relative; z-index: 1; }
+
+/* ---------- the song, with the previous and next ones beside it ---------- */
+.song-bubbles { flex: 1; min-height: 0; display: grid; align-items: center; animation: fadeIn .4s ease both; }
+.song-bubbles .bubble-row { --size: 132px; height: 200px; margin: 0 -22px; /* use the full width so the side bubbles can peek in */ }
+.song-bubbles-empty { display: grid; place-items: center; color: var(--dim); }
+
+/* ---------- song and controls ---------- */
+.player-meta { flex: none; margin-top: 14px; text-align: center; min-width: 0; }
+.track-title, .track-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track-title { font-size: 19px; font-weight: 600; }
+.track-artist { margin-top: 3px; font-size: 13px; color: var(--dim); }
+
+.seek-row { flex: none; display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.seek-row span { width: 34px; }
+.seek-row span:first-child { text-align: right; }
+.seek { position: relative; flex: 1; height: 18px; display: flex; align-items: center; cursor: pointer; }
+.seek-track { position: relative; width: 100%; height: 4px; border-radius: 2px; background: var(--hover); transition: height .2s; }
+.seek:hover .seek-track { height: 6px; }
+.seek-progress { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s linear; }
+.seek-progress::after { content: ""; position: absolute; right: -6px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: var(--ink); opacity: 0; transform: scale(.4); transition: opacity .2s, transform .25s cubic-bezier(.3,1.6,.5,1); }
+.seek:hover .seek-progress::after { opacity: 1; transform: none; }
+
+.controls { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; }
+.play-pause {
+  width: 58px; height: 58px; display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: var(--ink); color: var(--deep); cursor: pointer; box-shadow: 0 6px 18px var(--shadow);
+  transition: transform .3s cubic-bezier(.3,1.6,.5,1), box-shadow .3s;
+}
+.play-pause:hover { transform: scale(1.08); box-shadow: 0 8px 24px var(--glow); }
+.play-pause:active { transform: scale(.94); }
+.loop-badge { position: absolute; top: 5px; right: 4px; font-size: 9px; font-weight: 700; line-height: 1; color: var(--accent); }
+
+.volume { flex: none; display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.volume-slider {
+  flex: 1; min-width: 0; height: 4px; border-radius: 2px; outline: none; cursor: pointer; -webkit-appearance: none; appearance: none;
+  background: linear-gradient(to right, var(--ink) var(--value), var(--hover) var(--value));
+}
+.volume-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); opacity: 0; transform: scale(.5); transition: opacity .2s, transform .25s cubic-bezier(.3,1.6,.5,1); }
+.volume:hover .volume-slider::-webkit-slider-thumb { opacity: 1; transform: none; }

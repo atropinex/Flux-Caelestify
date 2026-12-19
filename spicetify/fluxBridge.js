@@ -1,6 +1,6 @@
-// Flux-Star-Stream bridge: a Spicetify extension.
+// Flux-Caelestify bridge: a Spicetify extension.
 //
-// It runs inside the Spotify desktop app and connects to the Flux-Star-Stream overlay (a small server on this
+// It runs inside the Spotify desktop app and connects to the Flux-Caelestify overlay (a small server on this
 // computer). The overlay asks, this extension does it with Spotify's own player and Spotify's own login.
 // That is why no Client ID, no login and no Spotify Web API limits are involved.
 //
@@ -11,11 +11,11 @@
 (function FluxBridge() {
   'use strict';
 
-  const PORT = 52701; // must match BRIDGE_PORT in src/main/models/BridgeModel.ts
+  const PORT = 52701; // must match BRIDGE_PORT in src/shared/bridge.ts
   const ADDRESS = `ws://127.0.0.1:${PORT}`;
   const RETRY_MS = 3000;
   const PLAY_CHECK_MS = 1000;
-  const BRIDGE_BUILD = 'search-results-v6';
+  const BRIDGE_BUILD = 'flyout-v6'; // must match BRIDGE_BUILD in src/shared/bridge.ts (npm run check:bridge)
 
   // Spicetify loads extensions before Spotify is ready, so wait for it.
   if (!window.Spicetify || !Spicetify.Player || !Spicetify.Platform || !Spicetify.CosmosAsync) {
@@ -26,27 +26,29 @@
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const player = () => Spicetify.Player;
 
-  let crossfadeConfig = { enabled: false, seconds: 6 };
-  let crossfadeTriggeredUri = null;
+  // Account settings that describe the plan. Everything else in Spotify's product state is ignored.
+  const PLAN_KEY = /product|plan|tier|catalogue|^type$|^name$|financial|family|duo|student|subscription|offer/i;
 
-  // Trigger the next track early; Spotify's own Crossfade songs setting performs the audio overlap.
-  setInterval(() => {
-    if (!crossfadeConfig.enabled || crossfadeConfig.seconds <= 0) return;
-    const data = player().data;
-    const item = data && (data.item || data.track);
-    const uri = item?.uri;
-    if (!uri) {
-      crossfadeTriggeredUri = null;
-      return;
+  // ---------- song transitions ----------
+  //
+  // Crossfade is Spotify's own: Settings > Playback > "Crossfade songs". It belongs to Spotify's audio engine, so it only
+  // ever happens at the end of one song and the start of the next, and an extension cannot switch it on or set its length.
+  // Older builds of this file faked a transition by moving the volume up and down. That is gone: nothing here touches the
+  // volume except the volume slider. The one thing kept is cleaning up after those older builds.
+  const LEGACY_CROSSFADE_KEY = 'fluxBridge.crossfade';
+  const LEGACY_VOLUME_BACKUP_KEY = 'fluxBridge.volumeBackup';
+
+  setTimeout(() => {
+    try {
+      // If the old fade was cut off while the volume was low (Spotify closed mid-fade), put the volume back, once.
+      const backup = Number(localStorage.getItem(LEGACY_VOLUME_BACKUP_KEY));
+      if (backup > 0) player().setVolume(backup);
+      localStorage.removeItem(LEGACY_VOLUME_BACKUP_KEY);
+      localStorage.removeItem(LEGACY_CROSSFADE_KEY);
+    } catch (error) {
+      /* nothing to clean up */
     }
-    if (crossfadeTriggeredUri && crossfadeTriggeredUri !== uri) crossfadeTriggeredUri = null;
-    const duration = player().getDuration() || item.duration?.milliseconds || item.duration_ms || 0;
-    const progress = player().getProgress() || 0;
-    if (player().isPlaying() && duration > 0 && duration - progress <= crossfadeConfig.seconds * 1000 && crossfadeTriggeredUri !== uri) {
-      crossfadeTriggeredUri = uri;
-      player().next();
-    }
-  }, 250);
+  }, 2000);
 
   // ---------- what is playing ----------
 
@@ -89,6 +91,18 @@
     };
   }
 
+  /**
+   * The looping video ("Canvas") of a song, if it has one. Spotify's player puts the link in the song's metadata.
+   * Many songs have none, and some canvases are only pictures, which are skipped.
+   */
+  function canvasUrlOf(item) {
+    const meta = (item && item.metadata) || {};
+    const url = meta['canvas.url'];
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return null;
+    if (/image/i.test(String(meta['canvas.type'] || ''))) return null;
+    return url;
+  }
+
   function getState() {
     const data = player().data;
     const item = data && (data.item || data.track);
@@ -101,6 +115,7 @@
 
     return {
       track: mapTrack(item),
+      canvasUrl: canvasUrlOf(item),
       isPlaying: Boolean(isPlaying),
       isShuffled: Boolean(player().getShuffle()),
       repeatState: repeat === 2 ? 'track' : repeat === 1 ? 'context' : 'off',
@@ -145,18 +160,72 @@
     await player().playUri(trackUri); // last resort: just the song
   }
 
-  /** Plays one song, and puts the songs after it in the queue (search results). */
-  async function playSongs(uris, startUri) {
-    await player().playUri(startUri);
+  /** The playlist or album that is playing now, the same way getState() reports it. */
+  function currentContextUri() {
+    const data = player().data || {};
+    const context = data.context || {};
+    return context.uri || data.context_uri || data.contextUri || null;
+  }
 
-    const after = uris.slice(uris.indexOf(startUri) + 1);
-    if (!after.length) return;
+  const isTrackUri = (uri) => typeof uri === 'string' && uri.startsWith('spotify:track:');
+
+  /** The songs you added to the queue yourself. The rest of the playlist that is playing is not included. */
+  function queuedEntries() {
+    const next = (Spicetify.Queue && Spicetify.Queue.nextTracks) || [];
+    return next.filter((entry) => ((entry && entry.contextTrack) || entry || {}).provider === 'queue' || (entry && entry.provider === 'queue'));
+  }
+
+  /**
+   * Empties the queue. Spotify keeps the queue when a new playlist starts, which is how songs from an earlier
+   * playlist or search ended up playing before the new one.
+   */
+  async function clearUserQueue() {
+    const api = Spicetify.Platform && Spicetify.Platform.PlayerAPI;
     try {
-      const api = Spicetify.Platform.PlayerAPI;
-      if (api.clearQueue) await api.clearQueue();
-      await api.addToQueue(after.map((uri) => ({ uri })));
+      if (api && typeof api.clearQueue === 'function') await api.clearQueue();
     } catch (error) {
-      console.warn('[fluxBridge] could not queue the next songs', error);
+      console.warn('[fluxBridge] clearQueue failed', error);
+    }
+
+    // Make sure. If anything is left, remove it one by one with the documented call.
+    await wait(150);
+    const left = queuedEntries();
+    if (left.length && typeof Spicetify.removeFromQueue === 'function') {
+      try {
+        await Spicetify.removeFromQueue(left.map((entry) => entry.contextTrack || entry));
+      } catch (error) {
+        console.warn('[fluxBridge] removeFromQueue failed', error);
+      }
+    }
+  }
+
+  async function waitUntilPlaying(uri, timeoutMs) {
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+      if (isPlayingUri(uri)) return true;
+      await wait(100);
+    }
+    return false;
+  }
+
+  /**
+   * Plays a song from a list of search results, and carries on through the rest of that list:
+   * the songs after it first, then the ones before it. Anything that was queued earlier is removed first.
+   */
+  async function playSongs(uris, startUri) {
+    const tracks = uris.filter(isTrackUri);
+    const index = tracks.indexOf(startUri);
+    const rest = index >= 0 ? [...tracks.slice(index + 1), ...tracks.slice(0, index)] : tracks.filter((uri) => uri !== startUri);
+
+    await clearUserQueue();
+    await player().playUri(startUri);
+    if (!rest.length) return;
+
+    await waitUntilPlaying(startUri, 2000); // the queue is filled once the song has really started
+    try {
+      await Spicetify.Platform.PlayerAPI.addToQueue(rest.map((uri) => ({ uri })));
+    } catch (error) {
+      console.warn('[fluxBridge] could not queue the rest of the search results', error);
     }
   }
 
@@ -167,17 +236,22 @@
       return getState();
     },
 
-    async configureCrossfade(args) {
-      crossfadeConfig = {
-        enabled: Boolean(args.enabled),
-        seconds: Math.max(0, Math.min(12, Math.round(Number(args.seconds) || 0)))
-      };
-      if (!crossfadeConfig.enabled) crossfadeTriggeredUri = null;
-      return { ...crossfadeConfig };
+    /** Opens Spotify's own settings page (where Crossfade lives) inside the Spotify window. */
+    async openSpotifySettings() {
+      const history = Spicetify.Platform && Spicetify.Platform.History;
+      if (!history || typeof history.push !== 'function') throw new Error("This Spotify version does not allow opening its settings from here.");
+      history.push('/preferences');
+      return null;
     },
 
     async play(request) {
-      if (request.context_uri) return playContext(request.context_uri, request.offset && request.offset.uri);
+      if (request.context_uri) {
+        // Songs queued earlier must not play before a new playlist. Picking another song inside the playlist that
+        // is already playing keeps your queue, unless the caller asks for a fresh start (the "Play playlist" button).
+        const isNewContext = currentContextUri() !== request.context_uri;
+        if (isNewContext || request.clearQueue) await clearUserQueue();
+        return playContext(request.context_uri, request.offset && request.offset.uri);
+      }
 
       const uris = request.uris || [];
       const offset = request.offset || {};
@@ -196,6 +270,43 @@
     async previous() {
       return player().back();
     },
+    /**
+     * Moves several songs at once (negative = back) with Spotify's own skip. The music is paused while skipping, so the
+     * songs in between never start (you do not hear a bit of each one), then it resumes on the song you landed on.
+     */
+    async skipBy(args) {
+      const steps = Math.max(-12, Math.min(12, Math.trunc(Number(args.steps) || 0)));
+      if (!steps) return 0;
+      const api = Spicetify.Platform && Spicetify.Platform.PlayerAPI;
+      const wasPlaying = typeof player().isPlaying === 'function' ? Boolean(player().isPlaying()) : true;
+      const pausedForSkip = wasPlaying && Math.abs(steps) > 1;
+      // A multi-song hop is silent: the volume is held at 0 and the music paused until we land, so none of the songs in
+      // between can be heard (some Spotify versions resume on skip). The old volume is written down first, so it is put
+      // back even if Spotify is closed mid-hop (the startup cleanup above restores it).
+      const volume = pausedForSkip ? player().getVolume() : 0;
+      try {
+        if (pausedForSkip) {
+          if (volume > 0) { try { localStorage.setItem(LEGACY_VOLUME_BACKUP_KEY, String(volume)); } catch (error) { /* ignore */ } }
+          player().setVolume(0);
+          await player().pause();
+        }
+        for (let i = 0; i < Math.abs(steps); i++) {
+          if (steps > 0) await player().next();
+          else if (api && api.skipToPrevious) await api.skipToPrevious();
+          else await player().back();
+          if (i < Math.abs(steps) - 1) await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+      } finally {
+        if (pausedForSkip) {
+          await player().pause(); // in case a skip resumed it
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          if (volume > 0) player().setVolume(volume);
+          try { localStorage.removeItem(LEGACY_VOLUME_BACKUP_KEY); } catch (error) { /* ignore */ }
+          await player().play();
+        }
+      }
+      return steps;
+    },
     async seek(args) {
       return player().seek(Math.max(0, Math.floor(args.positionMs)));
     },
@@ -209,10 +320,72 @@
       return player().setRepeat(args.state === 'track' ? 2 : args.state === 'context' ? 1 : 0);
     },
 
-    /** What is playing, the songs you queued, and what comes next from the playlist or album. */
+    /**
+     * Who is logged in and what kind of account it is. Read-only: nothing is changed.
+     * Spotify's documented APIs only say premium or free. The exact plan (Individual, Duo, Family, Student) is
+     * only shown if the app's own account settings happen to include it, so those settings are returned too.
+     */
+    async profile() {
+      const platform = Spicetify.Platform || {};
+      const account = { name: '', username: '', avatarUrl: '', plan: 'unknown', planLabel: '', details: {} };
+      let product = '';
+
+      // The name, from Spotify's own user service.
+      try {
+        const user = await platform.UserAPI.getUser();
+        account.name = user.displayName || user.display_name || '';
+        account.username = user.username || user.id || '';
+        account.avatarUrl = (normalizeImages(user.images || user.avatars || user.avatar)[0] || {}).url || '';
+      } catch (error) {
+        /* try the next source */
+      }
+
+      // The web profile: name, id, and "premium" or "free".
+      try {
+        const me = await Spicetify.CosmosAsync.get('https://api.spotify.com/v1/me');
+        account.name = account.name || me.display_name || '';
+        account.username = account.username || me.id || '';
+        account.avatarUrl = account.avatarUrl || (normalizeImages(me.images)[0] || {}).url || '';
+        product = me.product || '';
+      } catch (error) {
+        /* try the next source */
+      }
+
+      // The app's own account settings ("product state"). Spotify renamed this in 1.2.21, so try both names.
+      try {
+        const service = platform.UserAPI._product_state_service || platform.UserAPI._product_state;
+        const values = await service.getValues();
+        const pairs = values.pairs || values;
+        for (const [key, value] of Object.entries(pairs)) {
+          if (PLAN_KEY.test(key) && typeof value === 'string' && value.length < 80 && Object.keys(account.details).length < 25) {
+            account.details[key] = value;
+          }
+        }
+        product = account.details.product || account.details.type || account.details.catalogue || product;
+      } catch (error) {
+        /* the web profile alone is enough for premium or free */
+      }
+
+      if (/premium/i.test(product)) account.plan = 'premium';
+      else if (/^(free|open)$/i.test(product)) account.plan = 'free';
+
+      // Which premium plan, if Spotify says.
+      const tier = Object.values(account.details).join(' ').match(/family|duo|student|individual|mini|basic|lite/i);
+      if (account.plan === 'premium') account.planLabel = tier ? `Premium ${tier[0][0].toUpperCase()}${tier[0].slice(1).toLowerCase()}` : 'Premium';
+      if (account.plan === 'free') account.planLabel = 'Free';
+      return account;
+    },
+
+    /** Removes the songs you added to the queue by hand, then returns the queue as it is now. */
+    async clearQueue() {
+      await clearUserQueue();
+      return commands.queue();
+    },
+
+    /** What is playing, what played before it, the songs you queued, and what comes next from the playlist or album. */
     async queue() {
       const queue = Spicetify.Queue;
-      if (!queue) return { current: null, queued: [], upNext: [] };
+      if (!queue) return { current: null, previous: [], queued: [], upNext: [] };
 
       // Some builds wrap each entry as { contextTrack }, others hand over the track directly.
       const itemOf = (entry) => (entry && entry.contextTrack) || entry;
@@ -229,7 +402,14 @@
         const item = itemOf(entry);
         ((item.provider || entry.provider) === 'queue' ? queued : upNext).push(track);
       }
-      return { current: asTrack(queue.track), queued: queued.slice(0, 100), upNext: upNext.slice(0, 100) };
+
+      // What played before this song, oldest first, so the last one is the song "Previous" would go back to.
+      const previous = [];
+      for (const entry of queue.prevTracks || []) {
+        const track = asTrack(entry);
+        if (track) previous.push(track);
+      }
+      return { current: asTrack(queue.track), previous: previous.slice(-10), queued: queued.slice(0, 100), upNext: upNext.slice(0, 100) };
     },
 
     // Use Spotify's in-client APIs for browsing; the public Web API endpoints can be
@@ -278,7 +458,9 @@
         const artists = item.artists || item.metadata?.artists || [];
         const image = item.album?.images || item.images || item.album?.image;
         return {
-          id: item.id || item.uid || item.uri.split(':').pop(),
+          // Always from the uri. item.uid only identifies the entry's place in the playlist, so it never equals
+          // the id of the song that is playing, and nothing would be recognised as "playing".
+          id: item.uri.split(':').pop(),
           uri: item.uri,
           name: item.name || item.title || item.metadata?.title || '',
           type: 'track',
@@ -641,7 +823,7 @@
   function connect() {
     let connection;
     try {
-      console.info('[fluxBridge] Connecting to Star Stream bridge:', ADDRESS);
+      console.info('[fluxBridge] Connecting to Caelestify bridge:', ADDRESS);
       connection = new window.WebSocket(ADDRESS);
       socket = connection;
     } catch (error) {
@@ -651,13 +833,13 @@
     }
 
     connection.onopen = () => {
-      console.info('[fluxBridge] Connected to Star Stream bridge.');
-      connection.send(JSON.stringify({ type: 'hello', name: 'fluxBridge', version: 1, build: BRIDGE_BUILD }));
+      console.info('[fluxBridge] Connected to Caelestify bridge.');
+      connection.send(JSON.stringify({ type: 'hello', name: 'fluxBridge', version: 2, build: BRIDGE_BUILD }));
       console.info('[fluxBridge] Bridge build:', BRIDGE_BUILD);
     };
     connection.onmessage = handleMessage;
     connection.onerror = (event) => {
-      console.error('[fluxBridge] WebSocket connection error. Check that Star Stream is running and listening on 127.0.0.1:52701.', event);
+      console.error('[fluxBridge] WebSocket connection error. Check that Caelestify is running and listening on 127.0.0.1:52701.', event);
     };
     connection.onclose = (event) => {
       console.warn('[fluxBridge] WebSocket closed:', {

@@ -1,0 +1,11 @@
+.search-head { padding-bottom: 8px; }
+.search {
+  flex: 1; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; color: var(--dim);
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+  transition: border-color .25s, box-shadow .25s, background .25s;
+}
+.search:focus-within { border-color: var(--accent); background: var(--bg-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); color: var(--ink); }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; user-select: text; }
+.search input::placeholder { color: var(--dim); }
+.search-clear { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--hover); color: var(--dim); cursor: pointer; animation: popIn .25s cubic-bezier(.3,1.5,.5,1) both; }
+.search-clear:hover { color: var(--ink); }

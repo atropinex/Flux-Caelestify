@@ -1,0 +1,106 @@
+/* ---------- themes ----------
+   Everything is colored through these variables, so a theme is just a block of values.
+   dark, light and midnight (purple) for now. Add another block here and its id in src/shared/types.ts. */
+:root, :root[data-theme="dark"] {
+  --bg: #14171c;
+  --bg-2: #1c2027;
+  --ink: #eef1f5;
+  --dim: #8d97a4;
+  --accent: #7cc4ff;
+  --accent-2: #a78bfa;
+  --deep: #10141a;         /* text on buttons filled with --ink */
+  --surface: rgba(255,255,255,.06);
+  --hover: rgba(255,255,255,.1);
+  --line: rgba(255,255,255,.09);
+  --shadow: rgba(0,0,0,.55);
+  --glow: rgba(124,196,255,.45);
+  --art-bg: #232932;
+  --scrim: rgba(20,23,28,.72);
+  --error: #ff8f8f;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f5f6f9;
+  --bg-2: #ffffff;
+  --ink: #1b1f27;
+  --dim: #667080;
+  --accent: #4a63e7;
+  --accent-2: #a855f7;
+  --deep: #ffffff;
+  --surface: rgba(20,28,45,.06);
+  --hover: rgba(20,28,45,.09);
+  --line: rgba(20,28,45,.11);
+  --shadow: rgba(30,40,70,.28);
+  --glow: rgba(74,99,231,.4);
+  --art-bg: #dde1ea;
+  --scrim: rgba(245,246,249,.78);
+  --error: #c62f2f;
+  color-scheme: light;
+}
+:root[data-theme="midnight"] {
+  --bg: #130e26;
+  --bg-2: #1d1540;
+  --ink: #f1ecff;
+  --dim: #a094cc;
+  --accent: #b69cff;
+  --accent-2: #ff7ad9;
+  --deep: #130e26;
+  --surface: rgba(182,156,255,.1);
+  --hover: rgba(182,156,255,.17);
+  --line: rgba(182,156,255,.16);
+  --shadow: rgba(8,4,24,.7);
+  --glow: rgba(160,120,255,.55);
+  --art-bg: #271c52;
+  --scrim: rgba(19,14,38,.72);
+  --error: #ff9bb5;
+  color-scheme: dark;
+}
+
+/* ---------- base ---------- */
+:root { --room: 14px; /* the transparent margin around the panel that holds its shadow. Same as FLYOUT_ROOM */ }
+
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; }
+body {
+  overflow: hidden;
+  font-family: "Segoe UI Variable", "Segoe UI", "Avenir Next", system-ui, sans-serif;
+  color: var(--ink);
+  user-select: none;
+  background: transparent;
+}
+button { font: inherit; color: inherit; }
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- shared controls ---------- */
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink);
+  font-size: 12px; cursor: pointer;
+  transition: background .2s, border-color .2s, transform .2s cubic-bezier(.3,1.4,.5,1);
+}
+.pill:hover { background: var(--hover); border-color: var(--accent); }
+.pill:active { transform: scale(.95); }
+.pill.primary { background: var(--ink); color: var(--deep); border-color: transparent; }
+.pill:disabled { opacity: .4; cursor: default; pointer-events: none; }
+.note { margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--dim); }
+.note.error { color: var(--error); user-select: text; }
+
+/* ---------- small animations ---------- */
+.fade-in { animation: fadeUp .4s cubic-bezier(.2,.8,.2,1) both; }
+.pop { display: grid; animation: popIn .3s cubic-bezier(.3,1.5,.5,1) both; }
+
+@keyframes bubbleIn { from { opacity: 0; scale: .5; } }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes popIn { from { opacity: 0; transform: scale(.6); } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(28px); } }
+@keyframes dialogIn { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes eq { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+
+/* people who prefer less motion get no animations */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; transition-delay: 0s !important; }
+}

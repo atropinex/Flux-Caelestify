@@ -1,0 +1,73 @@
+/* ---------- the flyout: a panel in a corner of the screen ---------- */
+.stage {
+  position: fixed; inset: 0; padding: var(--room);
+  --tx: 0px; --ty: 18px; /* where the panel slides in from: set per corner below */
+}
+.stage[data-position="top-left"]     { --tx: -10px; --ty: -18px; }
+.stage[data-position="top-right"]    { --tx: 10px;  --ty: -18px; }
+.stage[data-position="bottom-left"]  { --tx: -10px; --ty: 18px; }
+.stage[data-position="bottom-right"] { --tx: 10px;  --ty: 18px; }
+
+.flyout {
+  position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  border-radius: 20px; background: var(--bg); border: 1px solid var(--line);
+  box-shadow: 0 2px 12px var(--shadow);
+  opacity: 0; transform: translate(var(--tx), var(--ty)) scale(.96); pointer-events: none;
+  transform-origin: var(--origin, bottom right);
+  transition: opacity .2s ease, transform .22s cubic-bezier(.4,0,1,1);
+}
+.stage[data-position="top-left"]     .flyout { --origin: top left; }
+.stage[data-position="top-right"]    .flyout { --origin: top right; }
+.stage[data-position="bottom-left"]  .flyout { --origin: bottom left; }
+.stage[data-position="bottom-right"] .flyout { --origin: bottom right; }
+/* opening is slower and springy; closing (above) is quick */
+.stage.shown .flyout {
+  opacity: 1; transform: none; pointer-events: auto;
+  transition: opacity .3s ease, transform .5s cubic-bezier(.2,.9,.25,1.08);
+}
+
+/* ---------- tab bar ---------- */
+.tabbar { position: relative; flex: none; display: grid; grid-template-columns: repeat(5, 1fr); padding: 8px 8px 0; border-bottom: 1px solid var(--line); }
+.tab {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 0 9px;
+  border: 0; border-radius: 10px 10px 0 0; background: none; color: var(--dim); font-size: 10.5px; letter-spacing: .02em; cursor: pointer;
+  transition: color .25s, background .25s;
+}
+.tab svg { transition: transform .35s cubic-bezier(.3,1.6,.5,1); }
+.tab:hover { color: var(--ink); background: var(--surface); }
+.tab.active { color: var(--accent); }
+.tab.active svg { transform: translateY(-1px) scale(1.12); }
+/* the line under the open tab slides to the next one */
+.tab-indicator {
+  position: absolute; left: 8px; bottom: -1px; width: calc((100% - 16px) / 5); height: 2px; padding: 0 16px;
+  transform: translateX(calc(var(--index) * 100%));
+  transition: transform .45s cubic-bezier(.3,1.25,.4,1);
+}
+.tab-indicator::after { content: ''; display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+
+/* ---------- tab panels. They all stay mounted, so searches and scroll positions survive a tab switch ---------- */
+.panels { position: relative; flex: 1; min-height: 0; clip-path: inset(0 round 0 0 19px 19px); /* keeps sliding layers inside the rounded corners */ }
+.panel {
+  position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden;
+  opacity: 0; visibility: hidden; transform: translateY(10px) scale(.985); pointer-events: none;
+  transition: opacity .25s ease, transform .35s cubic-bezier(.2,.8,.2,1), visibility 0s .35s;
+}
+.panel.active { opacity: 1; visibility: visible; transform: none; pointer-events: auto; transition-delay: 0s; }
+
+/* the title row at the top of a tab */
+.tab-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 10px 14px 4px 18px; }
+.tab-head h2 { flex: 1; min-width: 0; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tab-head h2 small { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--dim); }
+
+/* what is under a row of bubbles: the name of the one in the middle and what can be done with it */
+.info { flex: none; padding: 0 22px 14px; text-align: center; }
+.info h1 { font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.info p { margin-top: 3px; font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.info-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; min-height: 30px; }
+.bubble-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.empty { flex: 1; display: grid; place-content: center; gap: 6px; padding: 0 36px; text-align: center; color: var(--dim); font-size: 13px; line-height: 1.5; }
+.empty svg { margin: 0 auto 6px; opacity: .6; }
+
+/* a view that opens in front of another one (a playlist's songs in front of the playlist list) */
+.front { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--bg); animation: slideIn .42s cubic-bezier(.2,.9,.25,1) both; }
+.front.leaving { opacity: 0; transform: translateX(28px); transition: opacity .2s, transform .25s; }
